@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#080817">
+<title>NEON RUSH 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080817;color:#fff;font-family:Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;z-index:3}
+.panel{background:#09091dcc;border:1px solid #35e7ff88;border-radius:12px;padding:9px 13px;box-shadow:0 0 16px #00d9ff33;font-weight:bold}
+#controls{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 18px;z-index:4}
+.cluster{display:flex;gap:12px}.ctrl{width:66px;height:66px;border-radius:18px;border:1px solid #41eaff;background:#10152bdc;color:#fff;font-size:25px;font-weight:bold;box-shadow:0 0 18px #00d9ff55;touch-action:none;user-select:none;-webkit-user-select:none}
+.ctrl:active{background:#00bfe9;color:#06101b;transform:scale(.96)}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#050511eF,#10052bee);z-index:8;text-align:center;padding:24px}
+.card{max-width:440px;width:100%;padding:28px 20px;border:1px solid #25ddff88;border-radius:24px;background:#090a1bee;box-shadow:0 0 35px #00cfff33}
+h1{font-size:clamp(30px,8vw,48px);margin:0 0 8px;color:#67efff;text-shadow:0 0 18px #00cfff}
+.sub{color:#c3c9e8;margin:0 0 24px}.main{border:0;border-radius:14px;padding:16px 30px;background:linear-gradient(90deg,#00c9ff,#9d42ff);color:white;font-weight:900;font-size:19px;width:100%;box-shadow:0 0 22px #00cfff55}
+.small{font-size:12px;color:#aab1d3;margin-top:16px}
+#topbuttons{position:fixed;top:62px;right:12px;display:flex;gap:8px;z-index:4}
+.mini{background:#11172ddd;color:white;border:1px solid #8e6cff;border-radius:10px;padding:8px 11px}
+@media(orientation:portrait){#overlay:after{content:"";} }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud"><div class="panel">NEON RUSH 3D</div><div class="panel"><span id="speed">0</span> км/ч&nbsp; · &nbsp;Урон: <span id="damage">0</span>%</div></div>
+<div id="topbuttons"><button class="mini" id="camera">КАМЕРА</button><button class="mini" id="reset">↻</button></div>
+<div id="controls">
+ <div class="cluster"><button class="ctrl" data-key="left">◀</button><button class="ctrl" data-key="right">▶</button></div>
+ <div class="cluster"><button class="ctrl" data-key="brake">▼</button><button class="ctrl" data-key="gas">▲</button></div>
+</div>
+<div id="overlay"><div class="card"><h1>NEON RUSH 3D</h1><p class="sub">НОЧНЫЕ УЛИЦЫ. ТВОЯ ГОНКА.</p><button class="main" id="start">🏁 НАЧАТЬ ЗАЕЗД</button><div class="small">Управление: стрелки / WASD или сенсорные кнопки</div></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script>
+(()=> {
+const root=document.getElementById('game'), overlay=document.getElementById('overlay');
+let scene,camera,renderer,car,road,clock,started=false,speed=0,damage=0,lane=0,camMode=0;
+const keys={left:false,right:false,gas:false,brake:false}, traffic=[];
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x070817);scene.fog=new THREE.Fog(0x070817,35,180);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;root.appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0x9bbcff,0x151020,2));
+ const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(-5,12,8);light.castShadow=true;scene.add(light);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,300),new THREE.MeshStandardMaterial({color:0x101323,roughness:.9}));ground.rotation.x=-Math.PI/2;ground.position.z=-70;ground.receiveShadow=true;scene.add(ground);
+ road=new THREE.Group();scene.add(road);
+ const asphalt=new THREE.Mesh(new THREE.PlaneGeometry(18,300),new THREE.MeshStandardMaterial({color:0x171a28,roughness:.8}));asphalt.rotation.x=-Math.PI/2;asphalt.position.set(0,.02,-70);road.add(asphalt);
+ for(let x of [-9,9]){let rail=new THREE.Mesh(new THREE.BoxGeometry(.22,.35,300),new THREE.MeshStandardMaterial({color:0x00dfff,emissive:0x005577}));rail.position.set(x,.22,-70);road.add(rail)}
+ for(let z=20;z>-220;z-=12){let m=new THREE.Mesh(new THREE.BoxGeometry(.14,.025,5),new THREE.MeshBasicMaterial({color:0xd9faff}));m.rotation.x=-Math.PI/2;m.position.set(0,.05,z);road.add(m)}
+ car=makeCar(0x08cfff);car.position.set(0,0,5);scene.add(car);
+ for(let i=0;i<9;i++){let npc=makeCar([0xff335e,0xffb52e,0x9d58ff,0x35ef9b][i%4]);npc.position.set([-5,0,5][i%3],0,-25-i*23);npc.userData.baseZ=npc.position.z;scene.add(npc);traffic.push(npc)}
+ for(let i=0;i<45;i++){let h=3+Math.random()*12,b=new THREE.Mesh(new THREE.BoxGeometry(5+Math.random()*5,h,5+Math.random()*8),new THREE.MeshStandardMaterial({color:0x151a35,emissive:0x080c22}));b.position.set((Math.random()<.5?-1:1)*(15+Math.random()*35),h/2,-Math.random()*230);scene.add(b)}
+ clock=new THREE.Clock();animate();
+}
+function makeCar(color){
+ let g=new THREE.Group(),paint=new THREE.MeshStandardMaterial({color,metalness:.65,roughness:.25}),glass=new THREE.MeshStandardMaterial({color:0x101b38,metalness:.4,roughness:.12});
+ let body=new THREE.Mesh(new THREE.BoxGeometry(2.1,.65,4.2),paint);body.position.y=.75;body.castShadow=true;g.add(body);
+ let cabin=new THREE.Mesh(new THREE.BoxGeometry(1.55,.72,1.9),glass);cabin.position.set(0,1.38,-.15);g.add(cabin);
+ for(let x of [-1,1])for(let z of [-1.35,1.35]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.25,16),new THREE.MeshStandardMaterial({color:0x08080d}));w.rotation.z=Math.PI/2;w.position.set(x, .48,z);g.add(w)}
+ for(let x of [-.65,.65]){let l=new THREE.Mesh(new THREE.BoxGeometry(.35,.18,.08),new THREE.MeshBasicMaterial({color:0x9ffaff}));l.position.set(x,.85,2.13);g.add(l)}
+ return g;
+}
+function animate(){
+ requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);
+ if(started){
+  if(keys.gas)speed=Math.min(190,speed+70*dt);else speed=Math.max(0,speed-16*dt);
+  if(keys.brake)speed=Math.max(0,speed-100*dt);
+  if(keys.left)lane-=5*dt;if(keys.right)lane+=5*dt;lane=Math.max(-6,Math.min(6,lane));car.position.x+=(lane-car.position.x)*Math.min(1,dt*7);
+  traffic.forEach(n=>{n.position.z+= (speed*.16+10)*dt;if(n.position.z>14){n.position.z=-180-Math.random()*70;n.position.x=[-5,0,5][Math.floor(Math.random()*3)]}});
+  traffic.forEach(n=>{if(Math.abs(n.position.z-car.position.z)<2.8&&Math.abs(n.position.x-car.position.x)<1.9){damage=Math.min(100,damage+35*dt);speed*=.985}});
+  document.getElementById('speed').textContent=Math.round(speed);document.getElementById('damage').textContent=Math.round(damage);
+ }
+ let desired=camMode===0?new THREE.Vector3(car.position.x,6,13):new THREE.Vector3(car.position.x,2.7,9);
+ camera.position.lerp(desired,.08);camera.lookAt(car.position.x,.8,-9);
+ renderer.render(scene,camera);
+}
+function start(){started=true;overlay.style.display='none';}
+document.getElementById('start').addEventListener('click',start);
+document.getElementById('start').addEventListener('touchend',e=>{e.preventDefault();start()},{passive:false});
+document.querySelectorAll('.ctrl').forEach(btn=>{
+ const k=btn.dataset.key;
+ const down=e=>{e.preventDefault();keys[k]=true};const up=e=>{e.preventDefault();keys[k]=false};
+ btn.addEventListener('pointerdown',down);btn.addEventListener('pointerup',up);btn.addEventListener('pointercancel',up);btn.addEventListener('pointerleave',up);
+});
+addEventListener('keydown',e=>{let m={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',ArrowUp:'gas',w:'gas',ArrowDown:'brake',s:'brake'};if(m[e.key])keys[m[e.key]]=true});
+addEventListener('keyup',e=>{let m={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',ArrowUp:'gas',w:'gas',ArrowDown:'brake',s:'brake'};if(m[e.key])keys[m[e.key]]=false});
+document.getElementById('camera').onclick=()=>camMode=1-camMode;
+document.getElementById('reset').onclick=()=>{speed=0;damage=0;lane=0;car.position.set(0,0,5);traffic.forEach((n,i)=>n.position.z=-25-i*23);started=false;overlay.style.display='flex'};
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+init();
+})();
+</script>
+</body></html>
